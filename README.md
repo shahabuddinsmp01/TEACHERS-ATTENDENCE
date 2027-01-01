@@ -129,6 +129,11 @@
   .qr-holder { display: flex; justify-content: center; margin: 8px 0; }
   .tea-thumb { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); margin: 4px auto; display: block; }
 
+  .photo-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .photo-btn-row .btn { flex: 1; min-width: 130px; }
+  #photo-preview-wrap { margin-top: 8px; display: none; align-items: center; gap: 10px; }
+  #photo-preview { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); }
+
   .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
   table { width: 100%; border-collapse: collapse; min-width: 600px; font-size: 14px; }
   th { background: var(--forest); color: #fff; text-align: left; padding: 10px; }
@@ -218,7 +223,7 @@
     <div class="kpi" style="border-left-color:#dc2626;"><div class="lbl">Not Arrived</div><div class="val" id="k-abs" style="color:#dc2626;">0</div></div>
   </div>
 
-  <!-- TAB 1: REGISTER TEACHER WITH PHOTO -->
+  <!-- TAB 1: REGISTER TEACHER WITH GALLERY OR CAMERA PHOTO -->
   <div id="panel-register" class="panel active">
     <div class="card">
       <h3>➕ Add New Teacher / Faculty (Photo + QR ID)</h3>
@@ -238,8 +243,23 @@
         </div>
         <div><label>Shift / Timing</label><input id="t-shift" placeholder="e.g. 7:00 AM - 12:00 PM"></div>
         <div><label>Mobile Number *</label><input id="t-mob" type="tel" placeholder="10-digit Mobile"></div>
-        <div><label>Teacher Face Photo (Saaf Seedha Chehra)</label><input id="t-photo" type="file" accept="image/*" capture="user"></div>
       </div>
+
+      <div style="margin-bottom:12px;">
+        <label>Teacher Face Photo (Gallery se chunein ya Camera se lein)</label>
+        <div class="photo-btn-row">
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('t-photo-gallery').click()">🖼️ Choose from Gallery</button>
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('t-photo-cam').click()">📷 Take Photo (Camera)</button>
+        </div>
+        <input id="t-photo-gallery" type="file" accept="image/*" style="display:none;" onchange="handlePhotoSelect(this)">
+        <input id="t-photo-cam" type="file" accept="image/*" capture="user" style="display:none;" onchange="handlePhotoSelect(this)">
+        <div id="photo-preview-wrap">
+          <img id="photo-preview" src="" alt="Preview">
+          <span style="font-size:13px;font-weight:700;color:#16a34a;">✅ Photo Selected (Auto-compressed)</span>
+          <button type="button" class="btn btn-danger btn-sm" onclick="clearSelectedPhoto()">Remove</button>
+        </div>
+      </div>
+
       <button class="btn btn-success" onclick="addTeacher()">✅ Save Teacher & Generate ID</button>
     </div>
     <div class="card">
@@ -306,9 +326,10 @@ const DB_KEY = "LUCENT_TEACHER_ATT_V5";
 let STATE = {
   gsUrl: "",
   teachers: [],
-  attendance: {} // { "2027-01-01": { "T123": { inTime: "07:02 AM", outTime: "", inTs: 123456, mode: "FACE" } } }
+  attendance: {}
 };
 
+let selectedPhotoData = "";
 let qrScanner = null;
 let faceStream = null;
 let faceLoop = null;
@@ -327,7 +348,11 @@ function loadState() {
   document.getElementById("gs-url").value = STATE.gsUrl || "";
 }
 function saveState() {
-  try { localStorage.setItem(DB_KEY, JSON.stringify(STATE)); } catch(e) {}
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(STATE));
+  } catch(e) {
+    alert("⚠️ Storage full ho gaya! Kuch purane photos delete karein ya JSON backup download karein.");
+  }
   renderAll();
 }
 function toast(msg) {
@@ -350,6 +375,41 @@ function openTab(id, btn) {
   if (btn) btn.classList.add("active");
   if (id === "idcards") renderIDCards();
   renderAll();
+}
+
+function compressImageFile(file, maxW = 280, quality = 0.78) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, maxW / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handlePhotoSelect(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  selectedPhotoData = await compressImageFile(file);
+  document.getElementById("photo-preview").src = selectedPhotoData;
+  document.getElementById("photo-preview-wrap").style.display = "flex";
+}
+
+function clearSelectedPhoto() {
+  selectedPhotoData = "";
+  document.getElementById("t-photo-gallery").value = "";
+  document.getElementById("t-photo-cam").value = "";
+  document.getElementById("photo-preview-wrap").style.display = "none";
 }
 
 function markTeacherAttendance(tId, mode) {
@@ -465,7 +525,7 @@ async function startFaceAttendance() {
 
   const withPhotos = STATE.teachers.filter(t => t.photo);
   if (!withPhotos.length) {
-    stFs.textContent = "⚠️ Koi teacher photo save nahi hai. Pehle 'Add Teacher & Photo' mein selfie save karein.";
+    stFs.textContent = "⚠️ Koi teacher photo save nahi hai. Pehle 'Add Teacher & Photo' mein photo save karein.";
     return;
   }
 
@@ -493,7 +553,7 @@ async function startFaceAttendance() {
     }
 
     if (!labeled.length) {
-      stFs.textContent = "❌ Saved photo mein chehra detect nahi hua! Saaf, seedhi selfie upload karein.";
+      stFs.textContent = "❌ Saved photo mein chehra detect nahi hua! Saaf, seedhi photo upload karein.";
       return;
     }
 
@@ -542,27 +602,16 @@ function addTeacher() {
   const sub = document.getElementById("t-sub").value;
   const shift = document.getElementById("t-shift").value.trim() || "Regular";
   const mobile = document.getElementById("t-mob").value.trim();
-  const file = document.getElementById("t-photo").files[0];
   if (!name || !mobile) return alert("Teacher Name aur Mobile zaroori hai!");
 
-  const saveObj = (photoData) => {
-    const id = "T" + Date.now().toString().slice(-4);
-    STATE.teachers.unshift({ id, name, sub, shift, mobile, photo: photoData });
-    document.getElementById("t-name").value = "";
-    document.getElementById("t-mob").value = "";
-    document.getElementById("t-shift").value = "";
-    document.getElementById("t-photo").value = "";
-    saveState();
-    toast("✅ Teacher Saved!");
-  };
-
-  if (file) {
-    const reader = new FileReader();
-    reader.onload = (e) => saveObj(e.target.result);
-    reader.readAsDataURL(file);
-  } else {
-    saveObj("");
-  }
+  const id = "T" + Date.now().toString().slice(-4);
+  STATE.teachers.unshift({ id, name, sub, shift, mobile, photo: selectedPhotoData });
+  document.getElementById("t-name").value = "";
+  document.getElementById("t-mob").value = "";
+  document.getElementById("t-shift").value = "";
+  clearSelectedPhoto();
+  saveState();
+  toast("✅ Teacher Saved!");
 }
 
 function deleteTeacher(id) {
